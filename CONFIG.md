@@ -1,67 +1,69 @@
 # YTRVX Configuration
 
-[`config.toml`](config.toml) defines the YTRVX build: source applications, patch bundles, versions, ABIs, and output types. The builder reads global values first, then reads each app table. An app-specific value overrides the matching global value.
+[`config.toml`](config.toml) defines the YTRVX build targets, Morphe bundle and CLI versions, app sources, ABIs, and output modes. The builder reads top-level global settings first, then processes each app table. Any setting defined inside an app table overrides the global default for that target.
 
-See [BUILDING.md](BUILDING.md) for build environments and signing. This document covers configuration only.
+See [BUILDING.md](BUILDING.md) for signing setup and build environments.
 
 ## Safe change workflow
 
-1. Create a branch and copy `config.toml` before editing it.
-2. Change one small group of values, such as only `version` or `build-mode`.
-3. For custom patch selections, set an explicit app version and check the [versions supported upstream](https://github.com/MorpheApp/morphe-patches#-patches-list).
-4. Run a build, review `build.md` and the workflow logs, then test the assets on the relevant device.
-5. Use the configuration for a release after these checks pass.
+1. Create a working branch and back up `config.toml` before editing.
+2. Change one logical group of settings at a time (for example, `version` or `build-mode`).
+3. Confirm that [Morphe Patches](https://github.com/MorpheApp/morphe-patches) lists the target app version as stable and that the APK is available from at least one configured source.
+4. Run `python3 scripts/check_build.py` and `python3 -m unittest discover -s scripts` to catch configuration errors early.
+5. Run a build (or dispatch `Build Modules` with `dry_run` enabled), inspect `build.md` and workflow logs, and test the resulting APK or module on a device before publishing a release.
 
 ## Global values
 
-Place these values at the top of `config.toml` to set defaults for all app tables.
+Place these keys at the top of `config.toml` (before any `[Table]` header) to set defaults across all app targets:
 
-| Option | Value or behavior | When to change it |
+| Option | Default | Allowed values and behavior |
 | --- | --- | --- |
-| `enable-magisk-update` | `true` or `false`. GitHub builds generate the module update URL from this repository. Local builds disable it. | Set to `false` if your fork should not check for module updates. |
-| `parallel-jobs` | Only `1` is currently supported. | Morphe builds run sequentially under the upstream builder's restriction; other values are rejected. |
-| `module-author` | Name in the module metadata. | Set this to brand your fork. |
-| `rv-brand` | Brand used in output names and metadata. | Use a brand distinct from upstream. |
-| `patches-source` / `patches-version` | Repository and tag or ref for the Morphe `.mpp` bundle. | Keep a reviewed release tag pinned; update it with a compatible Desktop tag. |
-| `cli-source` / `cli-version` | Repository and tag or ref for the Morphe Desktop JAR. | Pin the tested tag and review compatibility with the patch bundle before changing either value. |
-| `dpi` | DPI values tried when downloading from supported sources. | Change this only when the APK source offers different DPI variants. |
-| `compression-level` | ZIP compression level from `0` to `9`. | Use a lower value for faster builds or a higher value for smaller ZIP files. |
-| `remove-rv-integrations-checks` | Must be `false` for the Morphe `.mpp` bundles used by this fork. | Do not enable it unless the builder code and bundle format change and are tested. |
+| `enable-magisk-update` | `true` | Enables Magisk update metadata (`updateJson`) when running on GitHub Actions (`GITHUB_REPOSITORY` set). Local builds automatically force this to `false`. |
+| `parallel-jobs` | `1` | Only `1` is permitted. The Morphe builder runs sequentially; any other value fails validation. |
+| `module-author` | `"Naufal"` | Author name written into Magisk/KernelSU module metadata (`module.prop`). |
+| `rv-brand` | `"YTRVX"` | Brand prefix used in output filenames and metadata. Only letters, numbers, spaces, `_`, and `-` are allowed. |
+| `patches-source` | `"MorpheApp/morphe-patches"` | GitHub `owner/repo` providing the Morphe `.mpp` patch bundle. |
+| `patches-version` | `"latest"` | Release tag, `latest`, or `dev`. Pin a reviewed stable tag for reproducible builds. |
+| `cli-source` | `"MorpheApp/morphe-desktop"` | GitHub `owner/repo` providing the Morphe Desktop JAR. |
+| `cli-version` | `"latest"` | Release tag, `latest`, or `dev`. Pin a tested tag alongside `patches-version`. |
+| `dpi` | `"nodpi anydpi"` | Space-separated DPI variants tried when downloading APKs from supported sources. |
+| `compression-level` | `9` | Integer from `0` to `9` controlling ZIP compression level (`0` is fastest; `9` gives the smallest ZIP). |
+| `remove-rv-integrations-checks` | `false` | Must remain `false` for Morphe `.mpp` bundles; setting `true` fails validation. |
 
 ## Per-app values
 
-Each table, such as `[YouTube-Extended]` or `[Music-Extended]`, defines one build target.
+Each TOML table (such as `[YouTube-Extended]` or `[Music-Extended]`) defines one build target:
 
-| Option | Value or behavior | Important notes |
+| Option | Default | Allowed values and notes |
 | --- | --- | --- |
-| `enabled` | `true` or `false`. | The builder builds only enabled targets. |
-| `app-name` | Name used in output files. | It does not need to match the table name. |
-| `build-mode` | `apk`, `module`, or `both`. | `apk` creates a non-root APK; `module` creates a ZIP for root; `both` creates both. |
-| `version` | An explicit version, `auto`, `latest`, or `beta`. | See [Version selection](#version-selection). |
-| `arch` | `all`, `arm64-v8a`, `arm-v7a`, or `both`. | `both` runs separate builds for the two ABIs; `all` requests a multi-ABI build. |
-| `uptodown-dlurl`, `apkmirror-dlurl`, `archive-dlurl` | App source URLs. | Set at least one. The builder tries available sources if one fails. |
-| `included-patches` / `excluded-patches` | Space-separated, double-quoted patch names stored in one TOML string. | Use an explicit app version. Example: `excluded-patches = '"Custom branding"'`. |
-| `exclusive-patches` | When `true`, uses only the selected patches. | This is high risk because required default patches may be omitted. |
-| `include-stock` | Includes the stock APK in the module ZIP; defaults to `true`. | This makes module installation more reliable but increases ZIP size. |
-| `module-author` | Overrides the author for this target. | Other targets are unchanged. |
-| `riplib` | Set to `false` to disable ABI library removal. | The builder uses this optimization only when the CLI supports `rip-lib`. |
-| `patcher-args` | Additional arguments passed to the Morphe CLI. | Use only after checking the upstream CLI documentation. |
-| `module-prop-name` | Magisk module ID. | Do not change it after installation if you want updates to use the same module path. |
+| `enabled` | `true` | Boolean (`true` or `false`). Only enabled tables are built. |
+| `app-name` | Table name | Output filename prefix. Only letters, numbers, spaces, `_`, and `-` are allowed. |
+| `build-mode` | `"apk"` | `"apk"` (non-root APK), `"module"` (Magisk/KernelSU ZIP), or `"both"`. |
+| `version` | `"auto"` | Explicit version (such as `"21.35.448"`), `"auto"`, `"latest"`, or `"beta"`. See [Version selection](#version-selection). |
+| `arch` | `"all"` | `"all"` (multi-ABI build), `"arm64-v8a"`, `"arm-v7a"`, or `"both"` (builds `arm64-v8a` and `arm-v7a` separately). |
+| `archive-dlurl`, `apkmirror-dlurl`, `uptodown-dlurl` | None | At least one source URL is required. The builder falls back to the next configured source on failure. |
+| `included-patches`, `excluded-patches` | None | Single TOML string containing space-separated, double-quoted patch names (for example, `'"Custom branding"'`). Requires an explicit `version`, not `"auto"`. |
+| `exclusive-patches` | `false` | Boolean. When `true`, applies only `included-patches` and omits upstream defaults. Requires an explicit `version`. |
+| `include-stock` | `true` | Boolean. Bundles the stock APK inside Magisk module ZIPs for more reliable mounting at the cost of a larger archive. |
+| `module-author` | Global value | Overrides the global `module-author` for this target only. |
+| `riplib` | Auto-detected | Set to `false` to disable ABI library stripping even when the CLI supports `--rip-lib`. |
+| `patcher-args` | `""` | Extra CLI arguments forwarded to Morphe Desktop. Verify against Morphe Desktop CLI flags before using. |
+| `module-prop-name` | `<table_name>-jhc` | Magisk module `id` in lowercase. Keep this constant across releases so in-place module updates target the same directory. |
 
 ## Version selection
 
 | Value | Builder behavior | Recommendation |
 | --- | --- | --- |
-| Explicit version, such as `"21.16.256"` | Forces the patcher to use that version. | Review patch support and APK availability before building. |
-| `auto` | Selects the version with the highest patch count according to the CLI. | This does not guarantee the APK is available or that the version is non-experimental. |
-| `latest` | Selects the highest stable version available from the APK source and forces patching. | Use for experiments that can tolerate failure if the version is not compatible. |
-| `beta` | Selects the highest beta version available from the APK source and forces patching. | Highest risk; avoid for routine releases. |
+| Explicit version (e.g., `"21.35.448"`) | Downloads and patches that exact app version. | Recommended for releases after verifying upstream patch support and mirror availability. |
+| `"auto"` | Selects the version with the highest patch count reported by the CLI. | Not guaranteed to exist on mirrors or exclude experimental targets. |
+| `"latest"` | Downloads the newest stable version from the configured APK source and forces patching. | Useful for testing; may fail if patches do not support that release yet. |
+| `"beta"` | Downloads the newest beta version from the configured APK source and forces patching. | Highest risk of broken patches; avoid for routine releases. |
 
-The builder rejects `auto` when `included-patches`, `excluded-patches`, or `exclusive-patches` is set. Choose an explicit app version listed as supported upstream so patch changes remain reproducible and reviewable.
+Validation rejects `version = "auto"` whenever `included-patches`, `excluded-patches`, or `exclusive-patches` is configured. Pinning an explicit, upstream-supported version keeps builds reproducible.
 
 ## Minimal example
 
-This example builds only a non-root YouTube APK, using the currently tested Morphe tags and an explicit app version:
+This minimal configuration builds only a non-root YouTube APK using the pinned Morphe tags and an explicit app version:
 
 ```toml
 patches-source = "MorpheApp/morphe-patches"
@@ -80,24 +82,36 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
 ```
 
-This example shows the configuration format only. Before using a new app version or tag, confirm that [Morphe Patches](https://github.com/MorpheApp/morphe-patches) supports that combination.
+### Active configuration
 
-The active configuration pins Morphe Patches `v2.5.0` and Morphe Desktop `v2.6.3` for both apps. The app versions `21.35.448` and `9.35.54` are supported stable targets for this patch bundle. It excludes `Custom branding` to preserve each app's stock name and icon while leaving other upstream-default patches enabled. `Change header` remains available as an optional feature; it does not replace the logo unless a custom header image is configured. Review upstream releases and update the pair together; the manual CI workflow can detect a changed patch bundle and start a build. For a CLI-only or app-version change, run Build Modules directly. GitHub Actions references are pinned to commit SHAs, and Dependabot proposes weekly updates for those actions. APK sources remain external and may stop serving a pinned version.
+The repository [`config.toml`](config.toml) currently configures:
+
+- **Pinned toolchain:** Morphe Patches `v2.5.0` and Morphe Desktop `v2.6.3`.
+- **Supported stable targets:** YouTube `21.35.448` (`all`) and YouTube Music `9.35.54` (`arm64-v8a` and `arm-v7a`).
+- **Patch overrides:** Excludes `Custom branding` on both apps to preserve stock app names and icons while keeping all other default patches active (`Change header` remains optional and does not replace the logo unless configured).
+- **Workflow behavior:** Update `patches-version` and `cli-version` together after reviewing upstream release notes. The manual `CI` workflow triggers a build when the patch bundle changes; use `Build Modules` directly for CLI-only or app-version-only updates.
+- **External dependencies:** GitHub Actions are pinned to commit SHAs (updated via weekly Dependabot PRs), while external APK mirrors remain outside this repository's control and may drop older versions.
 
 ## Custom patches
 
-The CLI receives patch names, so spelling must exactly match the upstream patch list. Use one TOML string containing each patch name in double quotes, separated by spaces. For example:
+Patch names are passed directly to the Morphe CLI, so spelling and casing must match the upstream patch list exactly. Store all selected patch names inside one TOML string, with each name wrapped in double quotes and separated by spaces:
 
 ```toml
 excluded-patches = '"Custom branding"'
 ```
 
-In TOML, double single quotes when a patch name contains a single quote. For example: `Hide ''Get Music Premium''`.
+If a patch name itself contains a single quote (`'`), use a basic double-quoted TOML string with escaped inner quotes (`\"`) or a multiline literal string (`'''`):
 
-Start with a small change: select one patch, pin the app and bundle versions, build, and review the output. Do not manually include or exclude GmsCore/microG patches; the builder handles them differently for non-root APKs and root modules.
+```toml
+excluded-patches = "\"Hide 'Get Music Premium'\""
+# Equivalent literal TOML syntax:
+# excluded-patches = '''"Hide 'Get Music Premium'"'''
+```
+
+Test custom selections incrementally: change one patch with pinned app and bundle versions, run a build, and verify the output on a device. Do not manually add or exclude GmsCore/microG patches—the builder manages them automatically based on whether a target produces a non-root APK or a root module.
 
 ## References
 
 - [Morphe Patches — patch list and supported versions](https://github.com/MorpheApp/morphe-patches#-patches-list)
 - [Morphe Desktop — CLI, JAR, and documentation](https://github.com/MorpheApp/morphe-desktop)
-- [Active configuration in this fork](config.toml)
+- [Active configuration (`config.toml`)](config.toml)

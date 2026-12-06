@@ -1,101 +1,120 @@
 # YTRVX Build Guide
 
-This guide is for fork owners who want to change the configuration or create their own release. See [README.md](README.md) to choose a release asset and [CONFIG.md](CONFIG.md) to understand each option.
+This guide explains how to validate, build, and release YTRVX using GitHub Actions or a local environment. See [README.md](README.md) to choose a prebuilt release asset and [CONFIG.md](CONFIG.md) to configure [`config.toml`](config.toml).
 
 ## Choose a build path
 
-| Path | Use it for | Effect |
+| Path | Use case | Behavior |
 | --- | --- | --- |
-| GitHub Actions | Building a release for your fork | Uses repository secrets and creates or updates a GitHub Release. |
-| Local Linux or Termux | Testing changes locally | Requires your own keystore and a Bash environment. Local builds do not enable the Magisk update URL. |
-| `build-termux.sh` | Guided setup in Termux | Updates Termux packages and may replace an outdated local clone after saving `config.toml`. Review the script before running it. |
+| GitHub Actions | Publishing a release for your fork | Uses repository secrets, creates a new GitHub Release, and updates the `update` branch metadata. |
+| Local Linux or Termux | Testing changes locally | Uses a local PKCS#12 keystore and Bash environment. Local builds disable Magisk update metadata. |
+| [`build-termux.sh`](build-termux.sh) | Guided setup on Android via Termux | Installs Termux packages, refreshes an outdated clone while preserving `config.toml`, and copies outputs to `/sdcard/Download/ytrvx-module`. |
 
 ## Build a release with GitHub Actions
 
-The [`Build Modules`](.github/workflows/build.yml) workflow sets up Java 21, runs `build.sh`, creates `SHA256SUMS.txt`, and uploads all assets to a GitHub Release.
+### Repository secrets
 
-Select `dry_run` when dispatching Build Modules to build and validate outputs without uploading a release, updating module metadata, or sending a Telegram message. The runner's temporary build files are discarded when the job ends.
+Before running a release build on GitHub Actions, configure these secrets under **Settings → Secrets and variables → Actions**:
 
-If release creation succeeds but metadata publication fails, inspect the release and the failed workflow before retrying. Repair the `update` branch metadata for the published release or remove the incomplete release only after reviewing its assets. Do not reuse a tag for a different build.
+| Secret | Requirement | Description |
+| --- | --- | --- |
+| `YTRVX_KEYSTORE_B64` | Required | Base64-encoded PKCS#12 keystore used to sign patched APKs on the runner. |
+| `YTRVX_KEYSTORE_PASSWORD` | Required | Password used for both the keystore and the `ytrvx` key entry. |
+| `TG_TOKEN` | Optional | Telegram bot token for posting a release summary after publication. |
+| `TG_CHAT` | Optional | Telegram chat ID paired with `TG_TOKEN`. Notifications run only when both are set and `dry_run` is `false`. |
 
-Every enabled target must succeed. If a download, patch, or module build fails, the workflow stops before publication. Output checks reject missing files, files that are not APK or ZIP archives, and leftover files from an earlier build. These checks do not confirm that an app works on a device.
+Never store secrets, passwords, or keystores in `config.toml`, issue reports, logs, commits, or release uploads.
 
-For an explicit app version, the builder checks the version-specific compatibility entries reported by Morphe when present. A listed version means at least one patch lists it; it does not guarantee that every patch or feature works. If Morphe lists no version-specific entries, this check cannot establish compatibility.
+### Workflows
 
-The CI workflow is manual and checks whether the pinned patch bundle differs from the last build. When it does, it builds all enabled targets together so release assets and update metadata stay consistent. For a CLI-only or app-version change, run Build Modules directly. Morphe versions are reviewed and pinned; update the Desktop and Patches tags together after checking release notes, app compatibility, and APK availability. The run page includes a validation summary; check it to confirm publication.
+| Workflow | Trigger | Purpose |
+| --- | --- | --- |
+| [`Check builder`](.github/workflows/check.yml) | Automatic on pull requests and pushes to `main` (also manual) | Verifies Java 21, Bash syntax, `config.toml` schema, offline Python unit tests, and download-failure handling without signing keys or APK downloads. |
+| [`Build Modules`](.github/workflows/build.yml) | Manual (`workflow_dispatch`) | Sets up Java 21, runs `./build.sh config.toml`, validates all outputs, generates `SHA256SUMS.txt`, creates a new numbered GitHub Release, and updates `build.md` and `*-update.json` on the `update` branch. |
+| [`CI`](.github/workflows/ci.yml) | Manual (`workflow_dispatch`) | Compares the pinned patch bundle against `origin/update:build.md` via `./build.sh config.toml --config-update` and triggers `Build Modules` only if the patch bundle changed. |
 
-GitHub Actions references are pinned to full commit SHAs. Dependabot opens weekly update pull requests for those actions; review the pull request checks before merging.
+Run `Build Modules` from `main` for CLI-only or app-version-only changes, because `CI` only detects patch bundle updates. To test a build without publishing a release, updating the `update` branch, or sending Telegram notifications, dispatch `Build Modules` with `dry_run` enabled. Runner build files are discarded when a `dry_run` job finishes.
+
+### Build guarantees and recovery
+
+- **All-or-nothing releases:** Every enabled target in `config.toml` must succeed. If downloading, patching, or packaging fails for any target, the workflow halts before creating a release.
+- **Output validation:** `scripts/check_build.py --outputs` verifies that all expected APKs and ZIPs exist, are valid ZIP archives, and contain no leftover files from an earlier run. These checks confirm archive structure only and do not verify runtime behavior on Android.
+- **App version compatibility checks:** For explicit app versions, the builder checks whether Morphe's patch metadata lists the target version. A match means at least one patch targets that version; it does not guarantee every patch or feature works on a device.
+- **Partial publication recovery:** Each release uses the next integer tag generated by `scripts/release_version.py` and refuses to overwrite an existing tag. If a release is created but updating the `update` branch fails, inspect the workflow logs and repair `update` metadata or delete the incomplete release before retrying. Never reuse a tag for a different build.
+- **Pinned dependencies:** Third-party GitHub Actions are pinned to full commit SHAs. Dependabot opens weekly pull requests to update them; review the check run before merging.
 
 ## Pre-build checks
 
-The [`Check builder`](.github/workflows/check.yml) workflow checks configuration, Bash syntax, regressions, and the Java 21 runtime without a signing key or APK downloads. It runs on pull requests and pushes to `main`.
+The [`Check builder`](.github/workflows/check.yml) workflow runs offline checks requiring Python 3.11 or later. You can run the same checks locally before pushing changes.
 
-Configuration and output checks require Python 3.11 or later (available on the Ubuntu runner). On Windows, run these commands from the repository directory:
+On Windows (PowerShell or Command Prompt):
 
 ```powershell
 python scripts/check_build.py
 python -m unittest discover -s scripts -v
 ```
 
-On Linux, run these additional checks:
+On Linux or Termux:
 
 ```bash
 for script in build.sh utils.sh build-termux.sh scripts/check_downloads.sh; do
   bash -n "$script" || exit 1
 done
+python3 scripts/check_build.py
+python3 -m unittest discover -s scripts -v
 bash scripts/check_downloads.sh
-# After the build, before generating checksums:
+```
+
+`bash scripts/check_downloads.sh` requires `jq` on the local machine. After running a local build, verify the generated files before computing checksums:
+
+```bash
 python3 scripts/check_build.py --outputs
 ```
 
-For an `All APK sources failed` error, compare the version in `config.toml` with the versions supported by the patch bundle and available from the configured APK sources. Retrying a version that is no longer available will not fix the issue. See the [maintenance notes](docs/MAINTENANCE.md) for the supporting evidence and maintenance steps.
-
-Before running the release workflow, configure these two repository secrets:
-
-| Secret | Value | Used for |
-| --- | --- | --- |
-| `YTRVX_KEYSTORE_B64` | Your PKCS#12 keystore, encoded as Base64 | Signs APKs on the GitHub runner. |
-| `YTRVX_KEYSTORE_PASSWORD` | The keystore password and `ytrvx` entry password | Opens the keystore during signing. |
-
-Do not put secret values in `config.toml`, issues, logs, commits, or uploaded files. After configuring the secrets, run the workflow from `main` and review its logs and release assets.
+If a build fails with `All APK sources failed`, compare the pinned version in `config.toml` with both the versions supported by the Morphe patch bundle and the APKs currently available from your configured mirrors. Retrying an unavailable version will continue to fail. See [docs/MAINTENANCE.md](docs/MAINTENANCE.md) for troubleshooting context.
 
 ## Local build
 
-The builder is a Bash script. Use Linux, Termux, or a compatible Bash shell; PowerShell does not run `build.sh` directly.
+The builder is a Bash script and must run on Linux, Termux, or another compatible Bash environment (PowerShell cannot execute `build.sh` directly).
 
-The builder requires or uses:
+### Prerequisites
 
-- Java 21 or later;
-- Bash, `curl`, `jq`, and `zip`;
-- a Git checkout of this repository;
-- your own PKCS#12 keystore with the alias `ytrvx`;
-- the `YTRVX_KEYSTORE_PATH` and `YTRVX_KEYSTORE_PASSWORD` environment variables.
+- Java 21 or later (required by `build.sh` and [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop#prerequisites))
+- Bash, `curl`, `jq`, and `zip`
+- A Git clone with submodules initialized (`git clone --recurse-submodules`)
+- A PKCS#12 keystore containing a key entry with alias `ytrvx`
+- Environment variables `YTRVX_KEYSTORE_PATH` and `YTRVX_KEYSTORE_PASSWORD`
 
-Morphe Desktop also lists Java 21 or later as a CLI prerequisite. See its [official documentation](https://github.com/MorpheApp/morphe-desktop#prerequisites) before changing the patcher or bundle version.
-
-Example workflow on Linux or Termux:
+### Example commands
 
 ```bash
 git clone --recurse-submodules https://github.com/nauraafii/ytrvx-module.git
 cd ytrvx-module
 
-export YTRVX_KEYSTORE_PATH="$PWD/ytrvx-release.p12"
+export YTRVX_KEYSTORE_PATH="/path/to/ytrvx-release.p12"
 read -rs -p "Keystore password: " YTRVX_KEYSTORE_PASSWORD
 export YTRVX_KEYSTORE_PASSWORD
 
 ./build.sh config.toml
 ```
 
-The local build writes output to `build/`, which Git ignores. Store the keystore in a secure location outside the repository when possible. Do not use another maintainer's release keystore: Android updates require the same signing identity.
+Output files are written to `build/`, which Git ignores. Keep your keystore outside the repository directory whenever possible. To remove temporary files, previous build artifacts, logs, and `build.md`, run `./build.sh clean`.
 
 ## Create your own keystore
 
-The builder calls Morphe with the keystore alias `ytrvx`. Create a PKCS#12 keystore with that alias, store its password securely, and set `YTRVX_KEYSTORE_PATH` to the keystore file. See the [Java documentation](https://docs.oracle.com/en/java/javase/21/docs/specs/man/keytool.html) for `keytool` syntax and options.
+The builder signs APKs using `--keystore-entry-alias=ytrvx` and passes `YTRVX_KEYSTORE_PASSWORD` for both the keystore password and the key entry password. Create a PKCS#12 (`.p12`) keystore with the alias `ytrvx` and use the same password for both. Refer to the [Java 21 `keytool` specification](https://docs.oracle.com/en/java/javase/21/docs/specs/man/keytool.html) for command syntax.
 
-A keystore is the release identity. If you lose or replace it, Android treats the new APK as having a different signature. Users usually need to uninstall the previous app before installing the new one.
+> [!IMPORTANT]
+> Your keystore defines your APK signing identity. Do not share or replace it between releases—if the signing key changes, Android rejects in-place updates and requires uninstalling the previous app first.
 
 ## Termux helper
 
-[`build-termux.sh`](build-termux.sh) installs `git`, `curl`, `jq`, `openjdk-21`, and `zip`, then runs `build.sh`. On first setup, it requests storage access and places `config.toml` and build output in `/sdcard/Download/ytrvx-module`.
+[`build-termux.sh`](build-termux.sh) automates local setup in Termux on Android:
 
-The script is intended for personal use and can update Termux packages. Read it before running. Use [GitHub Actions](#build-a-release-with-github-actions) to build and publish a release for your fork.
+1. Requests Android storage access (`termux-setup-storage`).
+2. Installs or updates `git`, `curl`, `jq`, `openjdk-21`, and `zip` once per calendar month.
+3. Clones the repository if absent, or re-clones it when behind upstream while preserving `config.toml`.
+4. On first clone, sets `enabled = false` on all app tables so you can enable only the targets you want, and copies `config.toml` to `/sdcard/Download/ytrvx-module`.
+5. Prompts to edit `config.toml`, runs `./build.sh`, and moves the generated files into `/sdcard/Download/ytrvx-module`.
+
+Export `YTRVX_KEYSTORE_PATH` and `YTRVX_KEYSTORE_PASSWORD` in your Termux session before running `./build-termux.sh` so APK signing succeeds. Review the script before executing it, as it runs `pkg upgrade -y` and can replace an outdated local clone.
