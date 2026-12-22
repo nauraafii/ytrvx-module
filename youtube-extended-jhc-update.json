@@ -1,6 +1,6 @@
 {
-  "version": "v21.35.448 (patches 2.6.0)",
-  "versionCode": 24,
-  "zipUrl": "https://github.com/nauraafii/ytrvx-module/releases/download/24/youtube-ytrvx-magisk-v21.35.448-all.zip",
+  "version": "v21.35.448 (patches 2.7.0)",
+  "versionCode": 25,
+  "zipUrl": "https://github.com/nauraafii/ytrvx-module/releases/download/25/youtube-ytrvx-magisk-v21.35.448-all.zip",
   "changelog": "https://raw.githubusercontent.com/nauraafii/ytrvx-module/update/build.md"
 }
