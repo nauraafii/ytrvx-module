@@ -67,7 +67,7 @@ This minimal configuration builds only a non-root YouTube APK using the pinned M
 
 ```toml
 patches-source = "MorpheApp/morphe-patches"
-patches-version = "v2.7.0"
+patches-version = "v2.8.0"
 cli-source = "MorpheApp/morphe-desktop"
 cli-version = "v2.8.0"
 
@@ -86,7 +86,7 @@ archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.y
 
 The repository [`config.toml`](config.toml) currently configures:
 
-- **Pinned toolchain:** Morphe Patches `v2.7.0` and Morphe Desktop `v2.8.0`.
+- **Pinned toolchain:** Morphe Patches `v2.8.0` and Morphe Desktop `v2.8.0`.
 - **Supported stable targets:** YouTube `21.35.448` (`all`) and YouTube Music `9.35.54` (`arm64-v8a` and `arm-v7a`).
 - **Patch overrides:** Excludes `Custom branding` on both apps to preserve stock app names and icons while keeping all other default patches active (`Change header` remains optional and does not replace the logo unless configured).
 - **Workflow behavior:** Update `patches-version` and `cli-version` together after reviewing upstream release notes. The manual `CI` workflow triggers a build when the patch bundle changes; use `Build Modules` directly for CLI-only or app-version-only updates.
