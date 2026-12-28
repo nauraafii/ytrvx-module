@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Offline regression checks for the actual downloader functions.
+# Offline regression checks for downloader and target failure paths.
 set -euo pipefail
 unset GITHUB_REPOSITORY
 source utils.sh
 TEMP_DIR=$(mktemp -d)
 trap 'rm -rf -- "$TEMP_DIR"' EXIT
 
-# An interrupted file must not make a later fallback wait forever.
+# Interrupted temp file must not block fallback.
 printf partial > "$TEMP_DIR/tmp.input.apk"
 curl() { return 22; }
 if _req https://example.org/input.apk "$TEMP_DIR/input.apk"; then
@@ -26,7 +26,7 @@ curl() {
 _req https://example.org/fallback.apk "$TEMP_DIR/input.apk"
 test "$(cat "$TEMP_DIR/input.apk")" = apk
 
-# Matching must use the argument, not a caller's version_f or regex dots.
+# Archive lookup must match exact version argument.
 __ARCHIVE_PKG_NAME__=com.google.android.youtube
 __ARCHIVE_RESP__=$'com.google.android.youtube-21x16x256-all.apk\ncom.google.android.youtube-21.16.256-all.apk'
 version_f=wrong
@@ -37,7 +37,7 @@ if dl_archive https://example.org 21.13.164 ignored all; then
 	exit 1
 fi
 
-# Missing or ambiguous release assets must not select an arbitrary file.
+# Reject missing or ambiguous release assets.
 gh_req() { printf '%s' "$TEST_RELEASE"; }
 for TEST_RELEASE in \
 	'{"tag_name":"v1","assets":[]}' \
@@ -52,7 +52,7 @@ for TEST_RELEASE in \
 	fi
 done
 
-# Multi-word patch exclusions must survive TOML parsing as separate CLI names.
+# Multi-word patch exclusions must survive TOML parsing.
 set_prebuilts
 toml_prep config.toml
 for table_name in Music-Extended YouTube-Extended; do
@@ -65,7 +65,7 @@ for table_name in Music-Extended YouTube-Extended; do
 	fi
 done
 
-# Failed targets must never be reported as successful to build.sh.
+# Failed targets must return non-zero to build.sh.
 declare -A app_args=(
 	[build_mode]=both [version]=21.16.256 [app_name]=YouTube
 	[table]=YouTube [dl_from]=archive [arch]=all
@@ -111,7 +111,7 @@ if build_rv "$(declare -p app_args)"; then
 	exit 1
 fi
 
-# config_update must filter only patch bundle assets even when PATCH_EXT is unset.
+# config_update must match patch assets when PATCH_EXT is unset.
 (
 	cd "$TEMP_DIR"
 	PATCH_EXT=""

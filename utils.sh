@@ -118,7 +118,7 @@ get_prebuilts() {
 		elif [ "$tag" = "Patches" ]; then
 			if [ $grab_cl = true ]; then echo -e "[Changelog](https://github.com/${src}/releases/tag/${tag_name})\n" >>"${cl_dir}/changelog.md"; fi
 			if [ "$REMOVE_RV_INTEGRATIONS_CHECKS" = true ]; then
-				# Determine the inner extension dynamically (rvp -> rve, mpp -> mpe).
+				# Inner extension: rvp -> rve, mpp -> mpe.
 				local inner_ext="${ext%p}e"
 				if ! (
 					mkdir -p "${file}-zip" || return 1
@@ -213,7 +213,7 @@ _req() {
 		local dlp
 		dlp="$(dirname "$op")/tmp.$(basename "$op")"
 		if [ -f "$dlp" ]; then
-			# Builds run sequentially, so a leftover file indicates an interrupted download.
+			# Drop leftover file from interrupted download.
 			rm -f -- "$dlp"
 		fi
 		if ! curl -L -c "$TEMP_DIR/cookie.txt" -b "$TEMP_DIR/cookie.txt" --connect-timeout 5 --retry 0 --fail -s -S "$@" "$ip" -o "$dlp"; then
@@ -281,7 +281,7 @@ merge_splits() {
 		cd "${bundle}-zip" || abort
 		zip -0rq "${CWD}/${bundle}.zip" .
 	)
-	# For module builds, pass the merged APK to the patcher for signing.
+	# Sign merged APK via patcher for module builds.
 	local ret=0
 	if isoneof "module" "${build_mode_arr[@]}"; then
 		patch_apk "${bundle}.zip" "${output}" "--exclusive" "${args[cli]}" "${args[ptjar]}" || ret=$?
@@ -292,7 +292,7 @@ merge_splits() {
 	return $ret
 }
 
-# -------------------- apkmirror --------------------
+# apkmirror
 apk_mirror_search() {
 	local resp="$1" dpi="$2" arch="$3" apk_bundle="$4"
 	local apparch dlurl node app_table
@@ -369,7 +369,7 @@ get_apkmirror_resp() {
 	__APKMIRROR_CAT__="${1##*/}"
 }
 
-# -------------------- uptodown --------------------
+# uptodown
 get_uptodown_resp() {
 	__UPTODOWN_RESP__=$(req "${1}/versions" -) || return 1
 	__UPTODOWN_RESP_PKG__=$(req "${1}/download" -) || return 1
@@ -426,7 +426,7 @@ dl_uptodown() {
 }
 get_uptodown_pkg_name() { $HTMLQ --text "tr.full:nth-child(1) > td:nth-child(3)" <<<"$__UPTODOWN_RESP_PKG__"; }
 
-# -------------------- archive --------------------
+# archive
 dl_archive() {
 	local url=$1 version=$2 output=$3 arch=$4
 	local path version=${version// /}
@@ -441,7 +441,6 @@ get_archive_resp() {
 }
 get_archive_vers() { sed 's/^[^-]*-//;s/-\(all\|arm64-v8a\|arm-v7a\)\.apk//g' <<<"$__ARCHIVE_RESP__"; }
 get_archive_pkg_name() { echo "$__ARCHIVE_PKG_NAME__"; }
-# --------------------------------------------------
 
 patch_apk() {
 	local stock_input=$1 patched_apk=$2 patcher_args=$3 cli_jar=$4 patches_jar=$5
@@ -451,7 +450,7 @@ patch_apk() {
 	if [ ! -f "$YTRVX_KEYSTORE_PATH" ]; then
 		abort "YTRVX signing key was not found at the configured path."
 	fi
-	# Morphe removes temporary files by default, and its CLI has no --purge option.
+	# Morphe CLI removes temp files by default (no --purge flag).
 	local cmd="env -u GITHUB_REPOSITORY java -jar '$cli_jar' patch '$stock_input' -o '$patched_apk' -p '$patches_jar' --keystore=\"\$YTRVX_KEYSTORE_PATH\" \
 --keystore-entry-password=\"\$YTRVX_KEYSTORE_PASSWORD\" --keystore-password=\"\$YTRVX_KEYSTORE_PASSWORD\" --signer=ytrvx --keystore-entry-alias=ytrvx $patcher_args"
 	if [ "$OS" = Android ]; then cmd+=" --custom-aapt2-binary='${AAPT2}'"; fi
@@ -585,7 +584,7 @@ build_rv() {
 	local microg_patch
 	microg_patch=$(grep "^Name: " <<<"$list_patches" | grep -i -m1 "gmscore\|microg" || :) microg_patch=${microg_patch#*: }
 	if [ -n "$microg_patch" ] && [[ ${p_patcher_args[*]} == *"$microg_patch"* ]]; then
-		epr "You cant include/exclude microg patch as that's done by rvmm builder automatically."
+		epr "Cannot include/exclude MicroG patch; handled automatically by builder."
 		p_patcher_args=("${p_patcher_args[@]//-[de] \"${microg_patch}\"/}")
 		p_patcher_args=("${p_patcher_args[@]//-[de] ${microg_patch}/}")
 	fi

@@ -1,30 +1,29 @@
 # YTRVX
 
-YTRVX is a personal configuration and build setup for patching YouTube and YouTube Music with [Morphe Patches](https://github.com/MorpheApp/morphe-patches) and [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop). It is forked from [j-hc/revanced-magisk-module](https://github.com/j-hc/revanced-magisk-module) and adds pinned versions, release validation, and updated workflow automation while relying on the upstream builder and module template.
+Personal build setup for patching YouTube and YouTube Music with [Morphe Patches](https://github.com/MorpheApp/morphe-patches) and [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop). Forked from [j-hc/revanced-magisk-module](https://github.com/j-hc/revanced-magisk-module) with pinned versions and release validation.
 
-## Downloads and installation
+## Downloads
 
-Prebuilt files are published on the [Releases](https://github.com/nauraafii/ytrvx-module/releases) page. Select the asset that matches your installation type and CPU architecture:
+Prebuilt assets are published on [Releases](https://github.com/nauraafii/ytrvx-module/releases):
 
-- **Non-root APK (`*.apk`):** Install directly on unrooted devices. Requires [GmsCore](https://github.com/ReVanced/GmsCore/releases) or [MicroG-RE](https://github.com/MorpheApp/MicroG-RE/releases) for Google sign-in.
-- **Root module (`*-magisk-*.zip`):** Flash in Magisk or KernelSU to mount the patched app over the stock installation.
-- **Architecture suffix (`all`, `arm64-v8a`, `arm-v7a`):** Choose `arm64-v8a` for modern 64-bit Android devices, `arm-v7a` for older 32-bit devices, or `all` when a multi-ABI build is provided.
-- **Checksums (`SHA256SUMS.txt`):** Included in each release to verify file integrity before installation.
+- **`*.apk`** — Non-root install. Requires [GmsCore](https://github.com/ReVanced/GmsCore/releases) or [MicroG-RE](https://github.com/MorpheApp/MicroG-RE/releases) for sign-in.
+- **`*-magisk-*.zip`** — Root module for Magisk or KernelSU.
+- **ABI suffix** — `all` (multi-ABI), `arm64-v8a` (64-bit), or `arm-v7a` (32-bit).
+- **`SHA256SUMS.txt`** — Checksums for all release files.
 
-> [!NOTE]
-> Android prevents updating an existing APK with one signed by a different key. Back up your app data before uninstalling an existing copy if a signature mismatch occurs.
+Android blocks updating an APK signed with a different key. Back up app data before uninstalling if a signature mismatch occurs.
 
-## Build manually
+## Manual build
 
-1. Edit [`config.toml`](config.toml) to set patch, CLI, and app versions.
-2. Configure your signing secrets in the repository settings (see the [build guide](BUILDING.md#repository-secrets)).
-3. Run the [Build Modules](https://github.com/nauraafii/ytrvx-module/actions/workflows/build.yml) workflow manually from the `main` branch. Enable `dry_run` to test a build and validate outputs without creating a release.
-4. Review the workflow validation summary and generated release assets when the run finishes.
+1. Edit [`config.toml`](config.toml).
+2. Configure signing secrets in repository settings ([see setup](BUILDING.md#repository-secrets)).
+3. Run [Build Modules](https://github.com/nauraafii/ytrvx-module/actions/workflows/build.yml) from `main` (enable `dry_run` to test without publishing).
+4. Review the workflow summary and release assets.
 
 ## Documentation
 
-- [BUILDING.md](BUILDING.md): GitHub Actions workflows, repository secrets, local Linux/Termux builds, and keystore creation.
-- [CONFIG.md](CONFIG.md): Global and per-app `config.toml` options, version selection rules, and patch filtering syntax.
-- [docs/MAINTENANCE.md](docs/MAINTENANCE.md): Engineering decisions, update checklist, and validation limits.
+- [BUILDING.md](BUILDING.md) — Workflows, secrets, local builds, and keystore setup.
+- [CONFIG.md](CONFIG.md) — `config.toml` schema, defaults, and custom patch syntax.
+- [docs/MAINTENANCE.md](docs/MAINTENANCE.md) — Design decisions, update checklist, and test limits.
 
-This is a personal project and is not affiliated with Google, Morphe, or j-hc.
+Personal project; unaffiliated with Google, Morphe, or j-hc.

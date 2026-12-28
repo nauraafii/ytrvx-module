@@ -25,7 +25,6 @@ set_prebuilts
 
 vtf() { if ! isoneof "${1}" "true" "false"; then abort "ERROR: '${1}' is not a valid option for '${2}': only true or false is allowed"; fi; }
 
-# Main configuration
 toml_prep "${1:-config.toml}" || abort "could not find config file '${1:-config.toml}'\n\tUsage: $0 <config.toml>"
 main_config_t=$(toml_get_table_main)
 COMPRESSION_LEVEL=$(toml_get "$main_config_t" compression-level) || COMPRESSION_LEVEL="9"
@@ -47,7 +46,7 @@ if [ "${2-}" = "--config-update" ]; then
 	exit 0
 fi
 
-# Run Morphe jobs sequentially, as required by the upstream builder.
+# Morphe requires sequential builds.
 [ "$PARALLEL_JOBS" = 1 ] || abort "parallel-jobs must be 1 for the current Morphe builder"
 
 : >build.md
@@ -188,7 +187,7 @@ done
 rm -rf temp/tmp.*
 if [ -z "$(ls -A1 "${BUILD_DIR}")" ]; then abort "All builds failed."; fi
 
-log "\nInstall [Microg](https://github.com/ReVanced/GmsCore/releases) or [Microg-RE](https://github.com/MorpheApp/MicroG-RE/releases) for non-root YouTube and YT Music APKs"
+log "\nInstall [GmsCore](https://github.com/ReVanced/GmsCore/releases) or [MicroG-RE](https://github.com/MorpheApp/MicroG-RE/releases) for non-root YouTube and YT Music APKs"
 log "Use [zygisk-detach](https://github.com/j-hc/zygisk-detach) to detach root YouTube and YT Music from Play Store"
 log "\n[ytrvx-module](https://github.com/nauraafii/ytrvx-module)\n"
 log "$(awk 'NF == 0 || !seen[$0]++' "$TEMP_DIR"/*/changelog.md)"

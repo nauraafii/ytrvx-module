@@ -1,7 +1,7 @@
-enable-magisk-update = true # Set this to false to stop the Magisk app from checking for module updates.
+enable-magisk-update = true # Disable to stop Magisk update checks.
 parallel-jobs = 1
 module-author = "Naufal"
-# Morphe bundles use .mpp files; do not apply the ReVanced integrations rewrite.
+# Must be false for Morphe .mpp bundles.
 remove-rv-integrations-checks = false
 patches-source = "MorpheApp/morphe-patches"
 patches-version = "v2.8.0"

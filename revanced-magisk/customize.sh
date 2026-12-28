@@ -175,7 +175,6 @@ am force-stop "$PKG_NAME"
 ui_print "* Optimizing $PKG_NAME"
 
 cmd package compile -m speed-profile -f "$PKG_NAME"
-# nohup cmd package compile -m speed-profile -f "$PKG_NAME" >/dev/null 2>&1
 
 if [ "$KSU" ]; then
 	UID=$(dumpsys package "$PKG_NAME" 2>&1 | grep -m1 uid)
