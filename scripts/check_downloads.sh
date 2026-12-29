@@ -183,6 +183,26 @@ if build_rv app_args; then
 	exit 1
 fi
 
+# microg_patch filtering loop must succeed at i=0 under set -e and strip manual entries.
+(
+	app_args[excluded_patches]='"Custom branding" "MicroG support"'
+	app_args[build_mode]=apk
+	app_args[version]=21.16.256
+	java() { printf 'Name: MicroG support\nCompatible versions:\n\t21.16.256\n'; }
+	patch_apk() {
+		shift 4
+		local joined="$*"
+		[[ $joined == *"-d Custom branding"* ]] || { echo "Lost Custom branding: $joined" >&2; exit 99; }
+		[[ $joined != *"-d MicroG support"* ]] || { echo "Manual MicroG exclusion leaked: $joined" >&2; exit 99; }
+		[[ $joined == *"-e MicroG support"* ]] || { echo "Missing automatic MicroG include: $joined" >&2; exit 99; }
+		touch "$2"
+	}
+	mkdir -p "$TEMP_DIR/build"
+	BUILD_DIR="$TEMP_DIR/build"
+	build_rv app_args >/dev/null 2>&1
+	test -f "$TEMP_DIR/build/youtube-ytrvx-v21.16.256-all.apk"
+)
+
 # config_update must match exact patch assets when PATCH_EXT is unset.
 (
 	cd "$TEMP_DIR"

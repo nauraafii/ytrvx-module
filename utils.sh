@@ -709,11 +709,11 @@ build_rv() {
 		while (( i < ${#p_patcher_args[@]} )); do
 			if [[ ${p_patcher_args[i]} == "-d" || ${p_patcher_args[i]} == "-e" ]] && (( i + 1 < ${#p_patcher_args[@]} )) && [ "${p_patcher_args[i+1]}" = "$microg_patch" ]; then
 				epr "Cannot include/exclude MicroG patch; handled automatically by builder."
-				((i += 2))
+				i=$((i + 2))
 				continue
 			fi
 			filtered_args+=("${p_patcher_args[i]}")
-			((i++))
+			i=$((i + 1))
 		done
 		p_patcher_args=("${filtered_args[@]}")
 	fi
