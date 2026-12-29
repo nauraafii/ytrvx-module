@@ -10,6 +10,7 @@ Prebuilt assets are published on [Releases](https://github.com/nauraafii/ytrvx-m
 - **`*-magisk-*.zip`** — Root module for Magisk or KernelSU.
 - **ABI suffix** — `all` (multi-ABI), `arm64-v8a` (64-bit), or `arm-v7a` (32-bit).
 - **`SHA256SUMS.txt`** — Checksums for all release files.
+- **Provenance** — Verify release assets with `gh attestation verify <file> -R nauraafii/ytrvx-module`.
 
 Android blocks updating an APK signed with a different key. Back up app data before uninstalling if a signature mismatch occurs.
 

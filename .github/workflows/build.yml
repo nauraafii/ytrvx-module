@@ -18,10 +18,12 @@ concurrency:
   queue: max
 
 jobs:
-  run:
+  build:
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-24.04
+    outputs:
+      next_ver_code: ${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}
     steps:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -33,6 +35,7 @@ jobs:
         with:
           fetch-depth: 0
           submodules: true
+          persist-credentials: false
 
       - name: Check configuration
         run: python3 scripts/check_build.py
@@ -42,9 +45,54 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
-          NEXT_VER_CODE=$(printf '%s\n' "$TAGS" | python3 scripts/release_version.py)
+          RELEASE_TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          GIT_TAGS=$(git tag -l)
+          NEXT_VER_CODE=$(printf '%s\n%s\n' "$RELEASE_TAGS" "$GIT_TAGS" | python3 scripts/release_version.py)
           echo "NEXT_VER_CODE=$NEXT_VER_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Compute cache key
+        id: cache_key
+        run: |
+          KEY=$(python3 -c '
+          import hashlib, json, tomllib
+          from pathlib import Path
+          cfg = tomllib.loads(Path("config.toml").read_text())
+          parts = {
+              "cli": (cfg.get("cli-source", ""), cfg.get("cli-version", "")),
+              "apps": sorted(
+                  (k, v.get("version", ""), v.get("arch", "all"))
+                  for k, v in cfg.items()
+                  if isinstance(v, dict) and v.get("enabled", True)
+              ),
+          }
+          h = hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
+          print(h)
+          ')
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Cache verified tools and stock APKs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            temp/com.*.apk
+            temp/morpheapp-rv/*.jar
+            revanced-magisk/bin/*/cmpr
+          key: ytrvx-${{ runner.os }}-${{ hashFiles('sig.txt') }}-${{ steps.cache_key.outputs.key }}
+
+      - name: Build ksu_profile binaries
+        run: |
+          NDK_BIN="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if [ ! -d "$NDK_BIN" ]; then
+            echo "Android NDK not found; aborting ksu_profile rebuild." >&2
+            exit 1
+          fi
+          SRC="ksu_profile/jni/ksu_profile.c"
+          FLAGS=(-Os -s -fPIE -pie -Wall -Wextra -Werror)
+          "$NDK_BIN/armv7a-linux-androideabi21-clang" "${FLAGS[@]}" "$SRC" -o revanced-magisk/bin/arm/ksu_profile
+          "$NDK_BIN/aarch64-linux-android21-clang" "${FLAGS[@]}" "$SRC" -o revanced-magisk/bin/arm64/ksu_profile
+          "$NDK_BIN/i686-linux-android21-clang" "${FLAGS[@]}" "$SRC" -o revanced-magisk/bin/x86/ksu_profile
+          "$NDK_BIN/x86_64-linux-android21-clang" "${FLAGS[@]}" "$SRC" -o revanced-magisk/bin/x64/ksu_profile
+          chmod 755 revanced-magisk/bin/*/ksu_profile
 
       - name: Prepare signing key
         env:
@@ -65,6 +113,10 @@ jobs:
           YTRVX_KEYSTORE_PATH: ${{ runner.temp }}/ytrvx-release.p12
           YTRVX_KEYSTORE_PASSWORD: ${{ secrets.YTRVX_KEYSTORE_PASSWORD }}
 
+      - name: Remove signing key
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/ytrvx-release.p12"
+
       - name: Verify release outputs
         run: python3 scripts/check_build.py --outputs
 
@@ -80,26 +132,57 @@ jobs:
           fi
           if [ -f build.md ]; then cat build.md >> "$GITHUB_STEP_SUMMARY"; fi
 
-      - name: Get output
-        id: get_output
-        run: |
-          DELIM="$(openssl rand -hex 8)"
-          echo "BUILD_LOG<<${DELIM}" >> "$GITHUB_OUTPUT"
-          cat build.md >> "$GITHUB_OUTPUT"
-          echo "${DELIM}" >> "$GITHUB_OUTPUT"
-          cp -f build.md build.tmp
-
       - name: Generate checksums
         run: |
           cd build
           sha256sum * > SHA256SUMS.txt
 
+      - name: Upload build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ytrvx-release
+          path: |
+            build/
+            build.md
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: ${{ !inputs.dry_run }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ytrvx-release
+          path: .
+
+      - name: Verify artifact checksums
+        run: |
+          cd build
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            build/*.apk
+            build/*.zip
+
       - name: Upload modules to release
-        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}
-          BUILD_LOG: ${{ steps.get_output.outputs.BUILD_LOG }}
+          TAG: ${{ needs.build.outputs.next_ver_code }}
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
             echo "Tag $TAG already exists; refusing to publish." >&2
@@ -108,40 +191,37 @@ jobs:
             rc=$?
             if [ "$rc" -ne 2 ]; then exit "$rc"; fi
           fi
-          gh release create "$TAG" ./build/* --target "$GITHUB_SHA" --title "YTRVX Build $TAG" --notes "$BUILD_LOG"
+          gh release create "$TAG" ./build/* --target "$GITHUB_SHA" --title "YTRVX Build $TAG" --notes-file build.md
 
       - name: Update changelog and Magisk update json
-        if: ${{ !inputs.dry_run }}
-        id: update_config
+        env:
+          VER_CODE: ${{ needs.build.outputs.next_ver_code }}
         run: |
+          cp -f build.md build.tmp
           git checkout -f update || git switch --discard-changes --orphan update
-          cp -f build.tmp build.md
-          get_update_json() {
-            echo "{
-            \"version\": \"$1\",
-            \"versionCode\": ${{ steps.next_ver_code.outputs.NEXT_VER_CODE }},
-            \"zipUrl\": \"$2\",
-            \"changelog\": \"https://raw.githubusercontent.com/$GITHUB_REPOSITORY/update/build.md\"
-          }"
-          }
+          mv -f build.tmp build.md
 
           find . -maxdepth 1 -type f -name "*-update.json" -delete
 
           cd build || { echo "build folder not found"; exit 1; }
           for OUTPUT in *magisk*.zip; do
-            [ "$OUTPUT" = "*magisk*.zip" ] && continue
+            [ -f "$OUTPUT" ] || continue
             ZIP_S=$(unzip -p "$OUTPUT" module.prop)
-            if ! UPDATE_JSON=$(echo "$ZIP_S" | grep '^updateJson='); then continue; fi
+            UPDATE_JSON=$(grep '^updateJson=' <<<"$ZIP_S" || true)
+            [ -n "$UPDATE_JSON" ] || continue
             UPDATE_JSON="${UPDATE_JSON##*/}"
-            VER=$(echo "$ZIP_S" | grep '^version=')
-            VER="${VER##*=}"
-            DLURL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}/${OUTPUT}"
-            get_update_json "$VER" "$DLURL" >"../$UPDATE_JSON"
+            VER=$(grep '^version=' <<<"$ZIP_S")
+            VER="${VER#*=}"
+            DLURL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/${VER_CODE}/${OUTPUT}"
+            CLURL="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/update/build.md"
+            jq -n --arg v "$VER" --argjson c "$VER_CODE" --arg u "$DLURL" --arg cl "$CLURL" \
+              '{version: $v, versionCode: $c, zipUrl: $u, changelog: $cl}' >"../$UPDATE_JSON"
           done
           cd ..
 
       - name: Commit update metadata
-        if: ${{ !inputs.dry_run }}
+        env:
+          VER_CODE: ${{ needs.build.outputs.next_ver_code }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -151,7 +231,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No update metadata changes to commit."
           else
-            git commit -m "Bump version ${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}"
+            git commit -m "Bump version ${VER_CODE}"
             git push origin HEAD:update
           fi
 
@@ -159,37 +239,36 @@ jobs:
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
-        if: ${{ !inputs.dry_run && env.TG_TOKEN != '' && env.TG_CHAT != '' }}
+          VER_CODE: ${{ needs.build.outputs.next_ver_code }}
+        if: ${{ env.TG_TOKEN != '' && env.TG_CHAT != '' }}
         run: |
-          cd build || { echo "build folder not found"; exit 1; }
-
-          NL=$'\n'
-          APKS=""
-          MODULES=""
-          for OUTPUT in *; do
-            DL_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}/${OUTPUT}"
-            if [[ $OUTPUT = *.apk ]]; then
-              APKS+="${NL}📦[${OUTPUT}](${DL_URL})"
-            elif [[ $OUTPUT = *.zip ]]; then
-              MODULES+="${NL}📦[${OUTPUT}](${DL_URL})"
-            fi
-          done
-          MODULES=${MODULES#"$NL"}
-          APKS=${APKS#"$NL"}
-
-          BODY="$(sed 's/^\* \*\*/↪ \*\*/g; s/^\* `/↪ \*\*/g; s/`/\*/g; s/^\* /\↪/g; s/\*\*/\*/g; s/###//g; s/^- /↪ /g; /^==/d;' ../build.md)"
-          MSG="*New build!*
-
-          ${BODY}
-
-          *▼ Download Links:*
-          Modules:
-          ${MODULES}
-
-          APKs:
-          ${APKS}
-          "
-          echo "'$MSG'"
-          MSG=${MSG:0:4000}
-          POST="https://api.telegram.org/bot${TG_TOKEN}/sendMessage"
-          curl -fsS -X POST --data-urlencode "parse_mode=Markdown" --data-urlencode "disable_web_page_preview=true" --data-urlencode "text=${MSG}" --data-urlencode "chat_id=${TG_CHAT}" "$POST" || echo "::warning::Telegram notification failed"
+          MSG=$(python3 -c '
+          import html, os
+          from pathlib import Path
+          repo = os.environ["GITHUB_REPOSITORY"]
+          server = os.environ["GITHUB_SERVER_URL"]
+          ver = os.environ["VER_CODE"]
+          base = f"{server}/{repo}/releases/download/{ver}"
+          apks, mods = [], []
+          for p in sorted(Path("build").iterdir()):
+              href = html.escape(f"{base}/{p.name}", quote=True)
+              label = html.escape(p.name)
+              if p.suffix == ".apk":
+                  apks.append(f'<a href="{href}">{label}</a>')
+              elif p.suffix == ".zip":
+                  mods.append(f'<a href="{href}">{label}</a>')
+          links = "\n\n<b>Download Links:</b>\nModules:\n" + "\n".join(mods) + "\n\nAPKs:\n" + "\n".join(apks)
+          body = Path("build.md").read_text() if Path("build.md").exists() else ""
+          header = "<b>New build!</b>\n\n"
+          budget = max(0, 3800 - len(header) - len(links))
+          if len(body) > budget:
+              body = body[:budget] + "\n..."
+          body_esc = html.escape(body)
+          print(header + body_esc + links)
+          ')
+          curl -fsS -X POST \
+            --data-urlencode "parse_mode=HTML" \
+            --data-urlencode "disable_web_page_preview=true" \
+            --data-urlencode "text=${MSG}" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" || echo "::warning::Telegram notification failed"

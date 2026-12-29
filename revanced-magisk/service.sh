@@ -34,16 +34,29 @@ run() {
 		return
 	fi
 	grep -F "$PKG_NAME" /proc/mounts | while read -r line; do
-		mp=${line#* } mp=${mp%% *}
-		umount -l "${mp%%\\*}"
+		mp=${line#* }
+		mp=${mp%% *}
+		mp=${mp%%\\*}
+		case "$mp" in
+			*/"$PKG_NAME"-*/base.apk|*/"$PKG_NAME"/base.apk)
+				umount -l "$mp"
+				;;
+		esac
 	done
 	if ! chcon u:object_r:apk_data_file:s0 "$RVPATH"; then
 		err "apk not found"
 		return
 	fi
-	mount -o bind "$RVPATH" "$BASEPATH/base.apk"
+	if ! mount -o bind "$RVPATH" "$BASEPATH/base.apk"; then
+		err "mount failed"
+		return
+	fi
 	am force-stop "$PKG_NAME"
 	[ -f "$MODDIR/err" ] && mv -f "$MODDIR/err" "$MODDIR/module.prop"
 }
 
-run
+if [ -d "/data/adb/modules/rvmm-zygisk-mount/" ] && [ ! -f "/data/adb/modules/rvmm-zygisk-mount/disable" ]; then
+	sed -i "s/^des.*/description=✅ Mounting is handled by rvmm-zygisk-mount/g" "$MODDIR/module.prop"
+else
+	run
+fi

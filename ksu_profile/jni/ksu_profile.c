@@ -89,7 +89,13 @@ int main(int argc, char* argv[]) {
         REPORT_ERR();
         return 1;
     }
-    long uid = atol(argv[1]);
+    errno = 0;
+    char* end = NULL;
+    long uid = strtol(argv[1], &end, 10);
+    if (errno != 0 || end == argv[1] || *end != '\0' || uid <= 0 || uid > INT32_MAX) {
+        fprintf(stderr, "Invalid UID: %s\n", argv[1]);
+        return 1;
+    }
 
     struct ksu_uid_should_umount_cmd umount_cmd = {0};
     umount_cmd.uid = (uint32_t)uid;
@@ -110,13 +116,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     struct app_profile profile = {0};
-    profile.current_uid = uid;
+    profile.current_uid = (int32_t)uid;
     if (!ksuctl(KSU_IOCTL_GET_APP_PROFILE, &profile)) {
         printf("Create profile for %s\n", argv[2]);
         profile.version = KSU_APP_PROFILE_VER;
         strncpy(profile.key, argv[2], sizeof(profile.key) - 1);
         profile.key[sizeof(profile.key) - 1] = '\0';
     }
+    if (profile.allow_su) return 0;
 
     profile.nrp_config.use_default = false;
     profile.nrp_config.profile.umount_modules = false;
