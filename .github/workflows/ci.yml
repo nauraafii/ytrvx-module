@@ -8,16 +8,10 @@ jobs:
       contents: read
     runs-on: ubuntu-24.04
     steps:
-      - name: Set up Java 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: "temurin"
-          java-version: "21"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
       - name: Should build?
         id: should_build
@@ -25,16 +19,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! git checkout origin/update build.md; then
+          if ! git fetch --depth=1 origin update || ! git show origin/update:build.md > build.md; then
             echo "first time building!"
-            echo "SHOULD_BUILD=1" >> $GITHUB_OUTPUT
+            echo "SHOULD_BUILD=1" >> "$GITHUB_OUTPUT"
           else
             UPDATE_CFG=$(./build.sh config.toml --config-update)
-            if [ "$UPDATE_CFG" ]; then
-              echo "'$UPDATE_CFG'"
-              echo "SHOULD_BUILD=1" >> $GITHUB_OUTPUT
+            if [ -n "$UPDATE_CFG" ]; then
+              echo "$UPDATE_CFG"
+              echo "SHOULD_BUILD=1" >> "$GITHUB_OUTPUT"
             else
-              echo "SHOULD_BUILD=0" >> $GITHUB_OUTPUT
+              echo "SHOULD_BUILD=0" >> "$GITHUB_OUTPUT"
             fi
           fi
 
@@ -44,6 +38,8 @@ jobs:
   build:
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     needs: check
     uses: ./.github/workflows/build.yml
     if: ${{ needs.check.outputs.SHOULD_BUILD == 1 }}

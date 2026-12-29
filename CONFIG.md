@@ -17,7 +17,7 @@ See [BUILDING.md](BUILDING.md) for signing and build workflows.
 | `cli-source` | `"MorpheApp/morphe-desktop"` | GitHub `owner/repo` for Morphe Desktop JAR. |
 | `cli-version` | `"latest"` | Release tag, `latest`, or `dev` (pin alongside `patches-version`). |
 | `dpi` | `"nodpi anydpi"` | Space-separated DPI values tried when downloading APKs. |
-| `compression-level` | `9` | Integer `0`–`9` for module ZIP compression. |
+| `compression-level` | `9` | Integer `0`–`9` for module ZIP compression (set to `3` in active config). |
 | `remove-rv-integrations-checks` | `false` | Must be `false` for Morphe `.mpp` bundles. |
 
 ## Per-app values
@@ -36,7 +36,7 @@ Each TOML table (e.g., `[YouTube-Extended]`, `[Music-Extended]`) defines one tar
 | `exclusive-patches` | `false` | Boolean. Applies only `included-patches`, omitting defaults. Requires explicit `version`. |
 | `include-stock` | `true` | Boolean. Bundles stock APK in module ZIPs for reliable mounting. |
 | `module-author` | Global | Overrides global `module-author` for this target. |
-| `riplib` | Auto | Set `false` to disable ABI stripping when the CLI supports `--rip-lib`. |
+| `riplib` | `true` | Boolean. Strips `lib/*` from module `base.apk` and unused ABIs (`x86`/`x86_64`, plus non-target ARM ABI) from APKs via `zip -d`. Set `false` to keep all libs. |
 | `patcher-args` | `""` | Extra arguments passed to Morphe Desktop CLI. |
 | `module-prop-name` | `<table_name>-jhc` | Lowercase Magisk module ID. Keep constant across releases for in-place updates. |
 

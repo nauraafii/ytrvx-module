@@ -29,17 +29,18 @@ Never put secrets or keystores in `config.toml`, commits, logs, or issues.
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| [`Check builder`](.github/workflows/check.yml) | Push/PR to `main`, manual | Offline checks: Java 21, shell syntax, `config.toml` validation, unit tests, download-failure tests. |
-| [`Build Modules`](.github/workflows/build.yml) | Manual | Runs `./build.sh config.toml`, validates outputs, writes `SHA256SUMS.txt`, publishes release, updates `update` branch. |
-| [`CI`](.github/workflows/ci.yml) | Manual | Runs `./build.sh config.toml --config-update` against `origin/update:build.md`; triggers `Build Modules` only on patch bundle changes. |
+| [`Check builder`](.github/workflows/check.yml) | Push/PR to `main`, manual | Offline checks: Java 21, shell syntax, `config.toml` validation, unit tests, download/signature tests. |
+| [`Build Modules`](.github/workflows/build.yml) | Manual | Split into read-only `build` (caches verified tools/APKs, compiles `ksu_profile` via NDK, builds & validates) and `publish` (SLSA attestations, GitHub Release, `update` branch). |
+| [`CI`](.github/workflows/ci.yml) | Manual | Shallow check (`--config-update`) without Java; triggers `Build Modules` only on patch bundle changes. |
 
 Run `Build Modules` directly for CLI-only or app-version changes (`CI` detects patch bundle changes only). Enable `dry_run` to validate a full build without publishing, updating `update`, or notifying Telegram.
 
 ### Release guarantees
 
 - **All-or-nothing:** Any failed target aborts the job before release publication.
-- **Output validation:** `scripts/check_build.py --outputs` rejects missing, extra, or non-ZIP/APK files (checks archive structure only, not Android runtime behavior).
-- **Non-reused tags:** `scripts/release_version.py` assigns the next integer tag and refuses overwrites. If `update` metadata fails after release creation, repair `update` or delete the incomplete release; never reuse a tag.
+- **Least privilege & provenance:** The `build` job runs with `contents: read`, verifies Morphe/APKEditor SHA-256 digests and APK signatures (including split bundles), and wipes the keystore immediately after signing. The `publish` job generates SLSA build attestations (`actions/attest-build-provenance`).
+- **Output validation:** `scripts/check_build.py --outputs` verifies archive structure and required members (`AndroidManifest.xml` for APKs; `module.prop` and `base.apk` for modules), rejecting missing or extra files (does not verify Android runtime behavior).
+- **Non-reused tags:** `scripts/release_version.py` assigns the next integer tag across both Git tags and GitHub Releases and refuses overwrites.
 - **Pinned Actions:** Third-party actions use commit SHAs updated weekly by Dependabot.
 
 ## Local checks

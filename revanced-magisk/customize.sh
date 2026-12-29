@@ -17,16 +17,31 @@ elif [ "$ARCH" = "x64" ]; then
 else abort "ERROR: unreachable: ${ARCH}"; fi
 RVPATH=/data/adb/rvhc/${MODPATH##*/}.apk
 
-set_perm_recursive "$MODPATH/bin" 0 0 0755 0777
+set_perm_recursive "$MODPATH/bin" 0 0 0755 0755
 
-if su -M -c true >/dev/null 2>/dev/null; then
-	alias mm='su -M -c'
-else alias mm='nsenter -t1 -m'; fi
+mm() {
+	if command -v nsenter >/dev/null 2>&1; then
+		nsenter -t 1 -m -- "$@"
+	else
+		local cmd="" arg esc
+		for arg in "$@"; do
+			esc=$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")
+			cmd="${cmd} '${esc}'"
+		done
+		su -M -c "${cmd# }"
+	fi
+}
 
 mm grep -F "$PKG_NAME" /proc/mounts | while read -r line; do
-	ui_print "* Un-mount"
-	mp=${line#* } mp=${mp%% *}
-	mm umount -l "${mp%%\\*}"
+	mp=${line#* }
+	mp=${mp%% *}
+	mp=${mp%%\\*}
+	case "$mp" in
+		*/"$PKG_NAME"-*/base.apk|*/"$PKG_NAME"/base.apk)
+			ui_print "* Un-mount"
+			mm umount -l "$mp"
+			;;
+	esac
 done
 am force-stop "$PKG_NAME"
 
@@ -69,6 +84,19 @@ if BASEPATH=$(pmex path "$PKG_NAME"); then
 	fi
 fi
 
+restore_verifiers() {
+	if [ -z "$VERIF1" ] || [ "$VERIF1" = "null" ]; then
+		settings delete global verifier_verify_adb_installs >/dev/null 2>&1 || :
+	else
+		settings put global verifier_verify_adb_installs "$VERIF1" >/dev/null 2>&1 || :
+	fi
+	if [ -z "$VERIF2" ] || [ "$VERIF2" = "null" ]; then
+		settings delete global package_verifier_enable >/dev/null 2>&1 || :
+	else
+		settings put global package_verifier_enable "$VERIF2" >/dev/null 2>&1 || :
+	fi
+}
+
 install() {
 	if [ ! -f "$MODPATH/$PKG_NAME.apk" ]; then
 		abort "ERROR: Stock $PKG_NAME apk was not found"
@@ -77,6 +105,7 @@ install() {
 	install_err=""
 	VERIF1=$(settings get global verifier_verify_adb_installs)
 	VERIF2=$(settings get global package_verifier_enable)
+	trap restore_verifiers EXIT INT TERM
 	settings put global verifier_verify_adb_installs 0
 	settings put global package_verifier_enable 0
 	SZ=$(stat -c "%s" "$MODPATH/$PKG_NAME.apk")
@@ -113,7 +142,7 @@ install() {
 						break
 					fi
 					mkdir -p /data/adb/rvhc/empty /data/adb/post-fs-data.d
-					echo "mount -o bind /data/adb/rvhc/empty $BASEPATH" >"$SCNM"
+					printf 'mount -o bind /data/adb/rvhc/empty "%s"\n' "$BASEPATH" >"$SCNM"
 					chmod +x "$SCNM"
 					ui_print "* Created the uninstall script."
 					ui_print ""
@@ -144,16 +173,18 @@ install() {
 		fi
 		break
 	done
-	settings put global verifier_verify_adb_installs "$VERIF1"
-	settings put global package_verifier_enable "$VERIF2"
+	restore_verifiers
+	trap - EXIT INT TERM
 	if [ "$install_err" ]; then abort "$install_err"; fi
 }
 if [ $INS = true ] && ! install; then abort; fi
 BASEPATHLIB=${BASEPATH}/lib/${ARCH}
-if [ $INS = true ] || [ -z "$(ls -A1 "$BASEPATHLIB")" ]; then
+if [ $INS = true ] || [ -z "$(ls -A1 "$BASEPATHLIB" 2>/dev/null)" ]; then
 	ui_print "* Extracting native libs"
+	LIB_SRC="$MODPATH/$PKG_NAME.apk"
+	[ -f "$LIB_SRC" ] || LIB_SRC="$BASEPATH/base.apk"
 	if [ ! -d "$BASEPATHLIB" ]; then mkdir -p "$BASEPATHLIB"; else rm -f "$BASEPATHLIB"/* >/dev/null 2>&1 || :; fi
-	if ! op=$(unzip -o -j "$MODPATH/$PKG_NAME.apk" "lib/${ARCH_LIB}/*" -d "$BASEPATHLIB" 2>&1); then
+	if ! op=$(unzip -o -j "$LIB_SRC" "lib/${ARCH_LIB}/*" -d "$BASEPATHLIB" 2>&1); then
 		ui_print "ERROR: extracting native libs failed"
 		abort "$op"
 	fi
@@ -169,7 +200,7 @@ mv -f "$MODPATH/base.apk" "$RVPATH"
 
 if ! op=$(mm mount -o bind "$RVPATH" "$BASEPATH/base.apk" 2>&1); then
 	ui_print "ERROR: Mount failed!"
-	ui_print "$op"
+	abort "$op"
 fi
 am force-stop "$PKG_NAME"
 ui_print "* Optimizing $PKG_NAME"
@@ -177,11 +208,11 @@ ui_print "* Optimizing $PKG_NAME"
 cmd package compile -m speed-profile -f "$PKG_NAME"
 
 if [ "$KSU" ]; then
-	UID=$(dumpsys package "$PKG_NAME" 2>&1 | grep -m1 uid)
-	UID=${UID#*=} UID=${UID%% *}
+	UID=$(awk -v p="$PKG_NAME" '$1 == p { print $2; exit }' /data/system/packages.list 2>/dev/null || :)
 	if [ -z "$UID" ]; then
-		UID=$(dumpsys package "$PKG_NAME" 2>&1 | grep -m1 userId)
-		UID=${UID#*=} UID=${UID%% *}
+		UID=$(dumpsys package "$PKG_NAME" 2>&1 | grep -Em1 '^[[:space:]]+(userId|appId|uid)=[0-9]+' || :)
+		UID=${UID#*=}
+		UID=${UID%% *}
 	fi
 	if [ "$UID" ]; then
 		if ! OP=$("${MODPATH:?}/bin/$ARCH/ksu_profile" "$UID" "$PKG_NAME" 2>&1); then

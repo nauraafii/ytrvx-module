@@ -1,5 +1,6 @@
 enable-magisk-update = true # Disable to stop Magisk update checks.
 parallel-jobs = 1
+compression-level = 3
 module-author = "Naufal"
 # Must be false for Morphe .mpp bundles.
 remove-rv-integrations-checks = false
