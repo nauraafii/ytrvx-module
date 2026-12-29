@@ -190,16 +190,17 @@ fi
 	app_args[version]=21.16.256
 	java() { printf 'Name: MicroG support\nCompatible versions:\n\t21.16.256\n'; }
 	patch_apk() {
+		local out=$2
 		shift 4
 		local joined="$*"
 		[[ $joined == *"-d Custom branding"* ]] || { echo "Lost Custom branding: $joined" >&2; exit 99; }
 		[[ $joined != *"-d MicroG support"* ]] || { echo "Manual MicroG exclusion leaked: $joined" >&2; exit 99; }
 		[[ $joined == *"-e MicroG support"* ]] || { echo "Missing automatic MicroG include: $joined" >&2; exit 99; }
-		touch "$2"
+		touch "$out"
 	}
 	mkdir -p "$TEMP_DIR/build"
 	BUILD_DIR="$TEMP_DIR/build"
-	build_rv app_args >/dev/null 2>&1
+	build_rv app_args >/dev/null
 	test -f "$TEMP_DIR/build/youtube-ytrvx-v21.16.256-all.apk"
 )
 
